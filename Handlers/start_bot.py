@@ -40,10 +40,6 @@ async def count_posts_this_week() -> dict[int, int]:
     week_start_utc = week_start_moscow.astimezone(timezone.utc).replace(tzinfo=None)
     week_end_utc = week_end_moscow.astimezone(timezone.utc).replace(tzinfo=None)
 
-    # Заранее добавляем всех известных администраторов, чтобы для тех,
-    # у кого за неделю нет постов, в результате было 0.
-    counts_by_admin = {admin_id: 0 for admin_id in ADMINS_IDS}
-
     async with SessionLocal() as session:
         # Считаем посты в недельном диапазоне отдельно для каждого автора.
         result = await session.execute(
@@ -54,11 +50,10 @@ async def count_posts_this_week() -> dict[int, int]:
             )
             .group_by(Post.author_id)
         )
-
-    # Записываем результат запроса в словарь: ID автора -> число его постов.
-    # Если в БД есть автор, которого нет в ADMINS_IDS, он тоже попадёт в результат.
-    for author_id, post_count in result.all():
-        counts_by_admin[author_id] = post_count
+        counts_by_admin = {
+            author_id: post_count
+            for author_id, post_count in result.all()
+        }
 
     return counts_by_admin
 
@@ -77,21 +72,18 @@ async def startBot(message: Message, state: FSMContext):
         counts_by_admin = await count_posts_this_week()
         async with SessionLocal() as session:
             result = await session.execute(
-                select(Admins.telegram_id, Admins.username).where(
-                    Admins.telegram_id.in_(ADMINS_IDS)
-                )
+                select(Admins.telegram_id, Admins.username)
             )
-            usernames_by_admin = {
-                admin_id: username
-                for admin_id, username in result.all()
-            }
+            admins = result.all()
 
         admin_stats = "\n".join(
-            f"@{usernames_by_admin[admin_id]} — {counts_by_admin.get(admin_id, 0)}"
-            if usernames_by_admin.get(admin_id)
+            f"@{username} — {counts_by_admin.get(admin_id, 0)}"
+            if username
             else f"{admin_id} — {counts_by_admin.get(admin_id, 0)}"
-            for admin_id in ADMINS_IDS
+            for admin_id, username in admins
         )
+        if not admin_stats:
+            admin_stats = "Нет зарегистрированных администраторов"
 
         await message.answer(
             "👋 Привет, ты находишься в боте для создания и редактирования постов "
