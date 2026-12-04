@@ -22,6 +22,7 @@ MOSCOW_TZ = ZoneInfo("Europe/Moscow")
 
 
 def parse_schedule_time(value: str) -> datetime:
+    """Проверяет введённое московское время и возвращает его как naive UTC."""
     try:
         scheduled_local = datetime.strptime(value.strip(), "%d.%m.%Y %H:%M")
         scheduled_local = scheduled_local.replace(tzinfo=MOSCOW_TZ)
@@ -36,6 +37,7 @@ def parse_schedule_time(value: str) -> datetime:
 
 @scheduled_post_router.callback_query(F.data == "schedule_post")
 async def request_schedule_time(callback: CallbackQuery, state: FSMContext) -> None:
+    """Переводит черновик в режим ввода даты, если текст черновика существует."""
     data = await state.get_data()
     if not isinstance(data.get("draft_text"), str):
         await callback.answer("Черновик не найден.", show_alert=True)
@@ -56,6 +58,7 @@ async def request_schedule_time(callback: CallbackQuery, state: FSMContext) -> N
 
 @scheduled_post_router.message(CreatePosts.AwaitScheduleTime, F.text)
 async def save_scheduled_post(message: Message, state: FSMContext) -> None:
+    """Проверяет дату и сохраняет черновик в постоянную очередь публикаций."""
     try:
         scheduled_at = parse_schedule_time(message.text or "")
     except ValueError as error:
@@ -97,6 +100,7 @@ async def save_scheduled_post(message: Message, state: FSMContext) -> None:
 
 @scheduled_post_router.message(CreatePosts.AwaitScheduleTime)
 async def reject_non_text_schedule_time(message: Message) -> None:
+    """Просит прислать дату текстом, если пользователь отправил другой тип контента."""
     await message.answer(
         "Отправь дату и время текстом в формате <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>.",
         parse_mode="HTML",
@@ -104,6 +108,12 @@ async def reject_non_text_schedule_time(message: Message) -> None:
 
 
 async def scheduled_posts_worker(bot: Bot) -> None:
+    """Каждые 15 секунд отправляет просроченные задания из БД.
+
+    Успешные задания отмечаются как sent и добавляются в историю постов.
+    Ошибка Telegram сохраняется как failed и отправляется автору; автоматической
+    повторной отправки нет, чтобы не опубликовать пост повторно после сетевой ошибки.
+    """
     while True:
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
         async with SessionLocal() as session:
@@ -120,6 +130,8 @@ async def scheduled_posts_worker(bot: Bot) -> None:
 
             for scheduled_post in scheduled_posts:
                 try:
+                    # Отправляем по одному: так ошибка отдельного поста не мешает
+                    # обработать остальные задания из выбранной пачки.
                     await send_post_to_channel(
                         bot,
                         scheduled_post.text,
@@ -131,6 +143,7 @@ async def scheduled_posts_worker(bot: Bot) -> None:
                     logger.exception("Scheduled post %s could not be sent", scheduled_post.id)
                     if scheduled_post.author_id:
                         try:
+                            # Уведомляем автора, чтобы ошибка не осталась только в логах.
                             await bot.send_message(
                                 chat_id=scheduled_post.author_id,
                                 text=(
@@ -145,6 +158,7 @@ async def scheduled_posts_worker(bot: Bot) -> None:
                             )
                 else:
                     scheduled_post.status = "sent"
+                    # История учитывает фактический момент отправки, а не время плана.
                     session.add(
                         Post(
                             author_id=scheduled_post.author_id,
@@ -159,6 +173,7 @@ async def scheduled_posts_worker(bot: Bot) -> None:
 
 @scheduled_post_router.callback_query(F.data == "cancel_schedule")
 async def cancel_schedule(callback: CallbackQuery, state: FSMContext) -> None:
+    """Завершает ввод времени и возвращает FSM в состояние работы с черновиком."""
     await state.set_state(CreatePosts.AwaitSendPost)
     if isinstance(callback.message, Message):
         await callback.message.edit_reply_markup(reply_markup=None)

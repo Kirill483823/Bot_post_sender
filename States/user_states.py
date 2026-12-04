@@ -7,4 +7,5 @@ class CreatePosts(StatesGroup):
 
     AwaitSendPost = State() #предппросмотр, ожидание отправки в канал и редактирование поста
 
+    # В этом состоянии бот принимает от пользователя дату и время публикации.
     AwaitScheduleTime = State()

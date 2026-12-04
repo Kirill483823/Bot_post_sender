@@ -11,6 +11,11 @@ CHANNEL_ID = "@YablokoSerials"
 
 
 def get_draft_media(data: dict) -> list[dict[str, str]]:
+    """Возвращает медиа черновика в общем формате для отправки и планирования.
+
+    Основной формат draft_media поддерживает фото, видео и альбомы. Отдельная
+    проверка draft_photo оставлена для старых/неполных данных FSM.
+    """
     media_items = data.get("draft_media") or []
     if media_items:
         return media_items
@@ -26,6 +31,7 @@ async def send_post_to_channel(
     text: str,
     media_items: list[dict[str, str]],
 ) -> None:
+    """Отправляет текст, одиночное фото/видео или альбом в заданный канал."""
     if media_items:
         if len(media_items) == 1:
             item = media_items[0]
@@ -44,6 +50,8 @@ async def send_post_to_channel(
                     parse_mode="HTML",
                 )
         else:
+            # Telegram принимает альбом отдельным запросом; build_input_media
+            # добавляет подпись к первому элементу и сохраняет порядок файлов.
             await bot.send_media_group(
                 chat_id=CHANNEL_ID,
                 media=build_input_media(media_items, text),
@@ -64,8 +72,10 @@ async def publish_post(
     text: str,
     media_items: list[dict[str, str]],
 ) -> None:
+    """Публикует черновик сейчас и записывает успешную публикацию в историю."""
     await send_post_to_channel(bot, text, media_items)
 
+    # История обновляется только после успешного ответа Telegram на отправку.
     async with SessionLocal() as session:
         session.add(
             Post(

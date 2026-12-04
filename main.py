@@ -27,10 +27,12 @@ dp.callback_query.outer_middleware(BDMiddleware())
 async def main():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # Планировщик работает параллельно с обработчиком Telegram-событий.
     scheduled_worker = asyncio.create_task(scheduled_posts_worker(bot))
     try:
         await dp.start_polling(bot, skip_updates=True)
     finally:
+        # При остановке бота завершаем фоновую задачу, чтобы не оставить её висеть.
         scheduled_worker.cancel()
         try:
             await scheduled_worker
