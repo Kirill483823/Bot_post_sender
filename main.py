@@ -4,6 +4,7 @@ from DataBase.data_base import engine, Base
 from aiogram import Bot, Dispatcher
 from config import BOT_TOKEN
 from Handlers import Handlers_router
+from Handlers.Scheduled_post_bot import scheduled_posts_worker
 from Middlewares.BD_middleware import BDMiddleware
 from Middlewares.Full_updates_middleware import Full_Middleware
 
@@ -26,7 +27,15 @@ dp.callback_query.outer_middleware(BDMiddleware())
 async def main():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    await dp.start_polling(bot, skip_updates=True)
+    scheduled_worker = asyncio.create_task(scheduled_posts_worker(bot))
+    try:
+        await dp.start_polling(bot, skip_updates=True)
+    finally:
+        scheduled_worker.cancel()
+        try:
+            await scheduled_worker
+        except asyncio.CancelledError:
+            pass
 
 if __name__ == "__main__":
     asyncio.run(main())

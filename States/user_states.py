@@ -6,3 +6,5 @@ class CreatePosts(StatesGroup):
     AwaitPost = State() #ожидание отправки пользователем контента
 
     AwaitSendPost = State() #предппросмотр, ожидание отправки в канал и редактирование поста
+
+    AwaitScheduleTime = State()
